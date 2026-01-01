@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Stream</title>
+    <link href="https://vjs.zencdn.net/8.5.2/video-js.css" rel="stylesheet" />
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-color: #121212;
+            margin: 0;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
+        .video-container {
+            width: 90%;
+            max-width: 1000px;
+        }
+        .controls {
+            margin-top: 10px;
+        }
+        button {
+            padding: 8px 16px;
+            background-color: #2196F3;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0b7dda;
+        }
+    </style>
+</head>
+<body>
+    <div class="video-container">
+        <video
+            id="my-video"
+            class="video-js vjs-big-play-centered vjs-theme-forest"
+            controls
+            preload="auto"
+            width="640"
+            height="360"
+            data-setup="{}"
+        >
+            <p class="vjs-no-js">
+                To view this video please enable JavaScript, and consider upgrading to a
+                web browser that
+                <a href="https://videojs.com/html5-video-support/" target="_blank">supports HTML5 video</a>
+            </p>
+        </video>
+    </div>
+
+    <div class="controls">
+        <button id="toggle-mode">Switch to Transcoding Mode (Slow/Compatible)</button>
+        <span id="mode-label" style="margin-left: 10px; font-size: 0.9em; opacity: 0.8;">Current: Direct Stream</span>
+    </div>
+
+    <script src="https://vjs.zencdn.net/8.5.2/video.min.js"></script>
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('token');
+        // Simple heuristic: If url has forced_transcode or user clicks button
+        let isTranscoding = false;
+
+        const player = videojs('my-video');
+        const modeLabel = document.getElementById('mode-label');
+        const toggleBtn = document.getElementById('toggle-mode');
+
+        function loadVideo(useTranscode) {
+            isTranscoding = useTranscode;
+            const endpoint = isTranscoding ? '/transcode' : '/stream';
+            const type = isTranscoding ? 'video/mp4' : 'video/mp4'; // Transcode always returns mp4
+
+            console.log(`Loading video from ${endpoint}/${token}`);
+
+            player.src({
+                src: `${endpoint}/${token}`,
+                type: type
+            });
+
+            modeLabel.innerText = isTranscoding ? "Current: Transcoded Stream" : "Current: Direct Stream";
+            toggleBtn.innerText = isTranscoding ? "Switch to Direct Stream (Fast)" : "Switch to Transcoding Mode (Slow/Compatible)";
+        }
+
+        if (token) {
+            // Default to Direct Stream
+            loadVideo(false);
+
+            player.ready(function() {
+                console.log('Player ready');
+                // Error handling: if direct stream fails, suggest transcoding
+                player.on('error', function() {
+                    console.log('Video Error encountered');
+                    const error = player.error();
+                    if (error && !isTranscoding) {
+                         console.log('Direct stream failed, trying transcoding...');
+                         // Optional: Auto-switch?
+                         // loadVideo(true);
+                    }
+                });
+            });
+        } else {
+            document.body.innerHTML = '<h1>Error: No token provided</h1>';
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            loadVideo(!isTranscoding);
+            player.play();
+        });
+    </script>
+</body>
+</html>
