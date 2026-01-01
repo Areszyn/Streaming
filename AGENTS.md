@@ -1,103 +1,88 @@
-# Telegram Video Streamer Bot
+# Telegram Video Streamer Bot (Python)
 
 ## Architecture
-The system consists of three main components designed to be stateless and scalable.
+The system is built with Python 3 and consists of:
 
-### 1. Telegram Bot (`src/bot`)
-- **Framework**: Telegraf.js
+### 1. Telegram Bot (`app/bot`)
+- **Framework**: `aiogram` (Async).
 - **Functionality**:
-  - Listens for `video` and `document` messages.
-  - Extracts `file_id` and metadata.
-  - Generates a UUID token.
-  - Stores the `token -> file_id` mapping. (In production, use Redis/Database).
-  - Replies with a streaming link: `https://your-domain.com/watch?token=...`.
+  - Handles `video` and `document` uploads.
+  - Stores metadata in a thread-safe `TokenStorage` (in-memory with TTL).
+  - Generates secure streaming links.
 
-### 2. Backend Server (`src/server`)
-- **Framework**: Express.js
+### 2. Backend Server (`app/server`)
+- **Framework**: `FastAPI`.
 - **Functionality**:
-  - **`/watch?token=...`**: Serves the HTML frontend.
-  - **`/stream/:token`**: Handles the video stream.
-    - Resolves the `token` to `file_id`.
-    - Queries Telegram API (`getFile`) to get the temporary download path.
-    - Proxies the video stream from Telegram's servers to the client.
-    - **Optimization**: Supports HTTP Range requests (`206 Partial Content`). This allows the browser to seek forward/backward without downloading the entire file. It effectively "pipes" the data from Telegram to the user.
+  - **`/stream/{token}`**: Proxies the video file from Telegram's servers.
+    - Uses `aiohttp` for async streaming.
+    - Handles `Range` headers for seeking (`206 Partial Content`).
+  - **`/transcode/{token}`**: Transcodes video on-the-fly using `ffmpeg`.
+    - Outputs fragmented MP4 stream.
+    - Useful for MKV/AVI files not supported natively by browsers.
+  - **Static Files**: Serves the frontend.
 
-### 3. Frontend (`public`)
-- **Library**: Video.js (HTML5 Player)
-- **Functionality**:
-  - Parses the `token` from the URL.
-  - Requests the video stream from the backend.
-  - Provides a rich UI with seek bar, volume, and fullscreen controls.
+### 3. Frontend (`app/static`)
+- **Library**: Video.js.
+- **Features**: Toggle between Direct Stream (Proxy) and Transcoding Mode.
 
 ## Folder Structure
 ```
 .
-├── public/
-│   └── index.html       # Frontend player
-├── src/
+├── app/
 │   ├── bot/
-│   │   └── bot.js       # Telegram Bot logic
+│   │   └── handlers.py    # Bot logic
 │   ├── server/
-│   │   ├── app.js       # Express App setup
-│   │   ├── index.js     # Entry point (to be created)
-│   │   └── streamController.js # Streaming logic
-│   └── store.js         # In-memory storage (replace with Redis for prod)
+│   │   └── api.py         # FastAPI app & endpoints
+│   ├── static/
+│   │   └── index.html     # Frontend
+│   ├── storage.py         # In-memory token store
+│   └── stream_utils.py    # Streaming & FFMpeg logic
 ├── tests/
-│   └── simulate_flow.js # Logic verification script
-├── package.json
+│   └── test_flow.py
+├── requirements.txt
 └── AGENTS.md
 ```
 
 ## Deployment Steps
 
 ### 1. Prerequisites
-- **Node.js** (v18+)
-- **Telegram Bot Token**: Get one from [@BotFather](https://t.me/BotFather).
-- **Domain**: HTTPS is recommended for production.
+- Python 3.9+
+- FFmpeg installed (`apt install ffmpeg`)
+- Telegram Bot Token
 
 ### 2. Installation
 ```bash
-git clone <repo_url>
-cd telegram-video-streamer
-npm install
+pip install -r requirements.txt
 ```
 
-### 3. Configuration
-Create a `.env` file:
+### 3. Configuration (.env)
 ```env
-BOT_TOKEN=your_telegram_bot_token
+BOT_TOKEN=your_bot_token
 BASE_URL=https://your-domain.com
-PORT=3000
-# Optional: Local Bot API Server for files > 20MB (Standard API Limit)
+# Optional: Local Bot API
 # TELEGRAM_API_ROOT=http://localhost:8081
 ```
 
-### 4. Running Locally
+### 4. Running
 ```bash
-npm start
+uvicorn app.server.api:app --host 0.0.0.0 --port 3000
 ```
+This command starts both the FastAPI server and the Telegram Bot (polling mode) via the lifespan manager.
 
 ### 5. Docker Deployment
-Create a `Dockerfile`:
 ```dockerfile
-FROM node:18-alpine
+FROM python:3.9-slim
+
+# Install ffmpeg
+RUN apt-get update && \
+    apt-get install -y ffmpeg && \
+    rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
-COPY package*.json ./
-RUN npm install --production
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
 COPY . .
-EXPOSE 3000
-CMD ["npm", "start"]
+
+CMD ["uvicorn", "app.server.api:app", "--host", "0.0.0.0", "--port", "3000"]
 ```
-
-Build and run:
-```bash
-docker build -t video-stream-bot .
-docker run -d -p 3000:3000 --env-file .env video-stream-bot
-```
-
-### 6. Handling Large Files (>20MB)
-The standard Telegram Bot API limits `getFile` downloads to 20MB. To stream larger files (up to 2GB or 4GB), you **must** use a [Local Bot API Server](https://core.telegram.org/bots/api#using-a-local-bot-api-server).
-
-1.  Run the local Telegram Bot API server.
-2.  Set `TELEGRAM_API_ROOT` in `.env` to your local server address (e.g., `http://localhost:8081`).
-3.  The backend will automatically switch to using the local server for file path resolution and downloading.

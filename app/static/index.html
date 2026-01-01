@@ -65,7 +65,6 @@
     <script>
         const urlParams = new URLSearchParams(window.location.search);
         const token = urlParams.get('token');
-        // Simple heuristic: If url has forced_transcode or user clicks button
         let isTranscoding = false;
 
         const player = videojs('my-video');
@@ -75,7 +74,8 @@
         function loadVideo(useTranscode) {
             isTranscoding = useTranscode;
             const endpoint = isTranscoding ? '/transcode' : '/stream';
-            const type = isTranscoding ? 'video/mp4' : 'video/mp4'; // Transcode always returns mp4
+            // Transcode always returns mp4. Direct stream might be anything, but we hint mp4 for the player.
+            const type = 'video/mp4';
 
             console.log(`Loading video from ${endpoint}/${token}`);
 
@@ -89,19 +89,16 @@
         }
 
         if (token) {
-            // Default to Direct Stream
             loadVideo(false);
 
             player.ready(function() {
                 console.log('Player ready');
-                // Error handling: if direct stream fails, suggest transcoding
                 player.on('error', function() {
-                    console.log('Video Error encountered');
                     const error = player.error();
+                    console.log('Video Error:', error);
+                    // Simple auto-switch logic
                     if (error && !isTranscoding) {
-                         console.log('Direct stream failed, trying transcoding...');
-                         // Optional: Auto-switch?
-                         // loadVideo(true);
+                         console.log('Direct stream failed, suggesting transcoding...');
                     }
                 });
             });
