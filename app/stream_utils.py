@@ -2,6 +2,14 @@ import aiohttp
 import asyncio
 import os
 import re
+import time
+from typing import Dict, Any
+
+# Simple in-memory cache for file_id to download URL
+# Telegram file paths can change, but usually they are valid for at least a few hours.
+file_id_cache: Dict[str, Dict[str, Any]] = {}
+file_id_cache_lock = asyncio.Lock()
+CACHE_TTL = 3600  # 1 hour
 
 # Range Parsing Helper
 def parse_range_header(range_header: str, file_size: int):
@@ -28,6 +36,15 @@ def parse_range_header(range_header: str, file_size: int):
     return start, end, (end - start + 1)
 
 async def get_telegram_file_url(file_id: str) -> str:
+    # Check cache first
+    async with file_id_cache_lock:
+        if file_id in file_id_cache:
+            entry = file_id_cache[file_id]
+            if time.time() - entry["timestamp"] < CACHE_TTL:
+                return entry["url"]
+            else:
+                del file_id_cache[file_id]
+
     bot_token = os.getenv("BOT_TOKEN")
     api_root = os.getenv("TELEGRAM_API_ROOT", "https://api.telegram.org")
 
@@ -46,13 +63,16 @@ async def get_telegram_file_url(file_id: str) -> str:
             file_path = data["result"]["file_path"]
 
             # Construct download URL
-            # If using local server, usually it's http://host:port/file/bot<token>/<path>
-            # If public, https://api.telegram.org/file/bot<token>/<path>
+            download_url = f"{api_root}/file/bot{bot_token}/{file_path}"
 
-            # The api_root might handle /bot<token> or just be the root.
-            # Assuming api_root is like "https://api.telegram.org" or "http://localhost:8081"
+            # Update cache
+            async with file_id_cache_lock:
+                file_id_cache[file_id] = {
+                    "url": download_url,
+                    "timestamp": time.time()
+                }
 
-            return f"{api_root}/file/bot{bot_token}/{file_path}"
+            return download_url
 
 async def proxy_stream_generator(url: str, range_header: str = None):
     """
