@@ -10,10 +10,22 @@ from app.storage import storage
 from app.stream_utils import get_telegram_file_url, get_stream_info, transcode_stream_generator
 from app.bot.handlers import start_bot
 
+# Global cache for static content
+static_content_cache = {}
+
+# Static directory path
+static_dir = os.path.join(os.path.dirname(__file__), "../static")
+
 # Lifecycle manager for Bot and Cleanup
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    # Pre-load static content
+    index_path = os.path.join(static_dir, "index.html")
+    if os.path.exists(index_path):
+        with open(index_path, "r") as f:
+            static_content_cache["index.html"] = f.read()
+
     bot_token = os.getenv("BOT_TOKEN")
     cleanup_task = asyncio.create_task(storage.start_cleanup_loop())
 
@@ -65,7 +77,6 @@ async def anti_hotlinking(request: Request, call_next):
     return response
 
 # Mount Static
-static_dir = os.path.join(os.path.dirname(__file__), "../static")
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 @app.get("/watch", response_class=HTMLResponse)
@@ -73,12 +84,17 @@ async def watch(token: str):
     if not storage.get(token):
         return HTMLResponse("<h1>Invalid or Expired Token</h1>", status_code=404)
 
-    # Serve index.html
-    # We can assume index.html is in static and we just read it
+    # Serve index.html from cache
+    content = static_content_cache.get("index.html")
+    if content:
+        return content
+
+    # Fallback if not cached for some reason
     index_path = os.path.join(static_dir, "index.html")
     if os.path.exists(index_path):
         with open(index_path, "r") as f:
             return f.read()
+
     return "Player not found"
 
 @app.get("/stream/{token}")
