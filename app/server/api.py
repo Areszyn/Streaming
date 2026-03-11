@@ -68,17 +68,28 @@ async def anti_hotlinking(request: Request, call_next):
 static_dir = os.path.join(os.path.dirname(__file__), "../static")
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
+_index_content = None
+
+def load_static_file(path):
+    """Helper to read a file from disk. Synchronous, so call via to_thread."""
+    if os.path.exists(path):
+        with open(path, "r") as f:
+            return f.read()
+    return None
+
 @app.get("/watch", response_class=HTMLResponse)
 async def watch(token: str):
+    global _index_content
     if not storage.get(token):
         return HTMLResponse("<h1>Invalid or Expired Token</h1>", status_code=404)
 
-    # Serve index.html
-    # We can assume index.html is in static and we just read it
-    index_path = os.path.join(static_dir, "index.html")
-    if os.path.exists(index_path):
-        with open(index_path, "r") as f:
-            return f.read()
+    # Serve index.html (cached in memory for performance)
+    if _index_content is None:
+        index_path = os.path.join(static_dir, "index.html")
+        _index_content = await asyncio.to_thread(load_static_file, index_path)
+
+    if _index_content is not None:
+        return _index_content
     return "Player not found"
 
 @app.get("/stream/{token}")
