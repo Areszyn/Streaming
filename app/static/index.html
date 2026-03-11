@@ -98,7 +98,9 @@
                     console.log('Video Error:', error);
                     // Simple auto-switch logic
                     if (error && !isTranscoding) {
-                         console.log('Direct stream failed, suggesting transcoding...');
+                         console.log('Direct stream failed, automatically switching to transcoding...');
+                         loadVideo(true);
+                         player.play();
                     }
                 });
             });
