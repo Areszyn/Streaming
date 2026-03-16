@@ -10,10 +10,19 @@ from app.storage import storage
 from app.stream_utils import get_telegram_file_url, get_stream_info, transcode_stream_generator
 from app.bot.handlers import start_bot
 
+static_content_cache = {}
+
+def preload_static():
+    index_path = os.path.join(static_dir, "index.html")
+    if os.path.exists(index_path):
+        with open(index_path, "r") as f:
+            static_content_cache["index.html"] = f.read()
+
 # Lifecycle manager for Bot and Cleanup
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    preload_static()
     bot_token = os.getenv("BOT_TOKEN")
     cleanup_task = asyncio.create_task(storage.start_cleanup_loop())
 
@@ -73,13 +82,8 @@ async def watch(token: str):
     if not storage.get(token):
         return HTMLResponse("<h1>Invalid or Expired Token</h1>", status_code=404)
 
-    # Serve index.html
-    # We can assume index.html is in static and we just read it
-    index_path = os.path.join(static_dir, "index.html")
-    if os.path.exists(index_path):
-        with open(index_path, "r") as f:
-            return f.read()
-    return "Player not found"
+    # Serve index.html from cache
+    return static_content_cache.get("index.html", "Player not found")
 
 @app.get("/stream/{token}")
 async def stream_video(token: str, request: Request):
