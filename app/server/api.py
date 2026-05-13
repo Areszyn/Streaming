@@ -5,7 +5,6 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-import logging
 
 from app.storage import storage
 from app.stream_utils import get_telegram_file_url, get_stream_info, transcode_stream_generator
@@ -16,11 +15,8 @@ static_content_cache = {}
 def preload_static():
     index_path = os.path.join(static_dir, "index.html")
     if os.path.exists(index_path):
-        try:
-            with open(index_path, "r", encoding="utf-8") as f:
-                static_content_cache["index.html"] = f.read()
-        except (OSError, UnicodeError) as exc:
-            logging.error("Failed to preload static index.html from %s: %s", index_path, exc)
+        with open(index_path, "r") as f:
+            static_content_cache["index.html"] = f.read()
 
 # Lifecycle manager for Bot and Cleanup
 @asynccontextmanager
